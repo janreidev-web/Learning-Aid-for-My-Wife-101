@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+:root {
+  --background: #fffbf2;
+  --foreground: #1e293b;
+  --card: #ffffff;
+  --border: #e2e8f0;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-nunito);
+  --font-display: var(--font-fredoka);
+  --font-mono: var(--font-jetbrains);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-nunito), system-ui, sans-serif;
+}
+
+h1, h2, h3, .font-display {
+  font-family: var(--font-fredoka), var(--font-nunito), system-ui, sans-serif;
+}
+
+/* Tactile playful card & button depth */
+.playful-card {
+  background: #ffffff;
+  border: 2px solid #e2e8f0;
+  border-radius: 1.5rem;
+  box-shadow: 0 6px 0 rgba(15, 23, 42, 0.06);
+}
+
+.tactile-btn {
+  transition: transform 120ms ease, box-shadow 120ms ease;
+  box-shadow: 0 4px 0 rgba(15, 23, 42, 0.16);
+}
+
+.tactile-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 rgba(15, 23, 42, 0.16);
+}
+
+/* Accessibility modifiers */
+html[data-text-size="large"] {
+  font-size: 18px;
+}
+
+html[data-text-size="xlarge"] {
+  font-size: 20px;
+}
+
+html[data-high-contrast="true"] {
+  --background: #ffffff;
+  --foreground: #000000;
+}
+
+html[data-high-contrast="true"] .playful-card {
+  border-color: #0f172a;
+}
+
+html[data-reduced-motion="true"] *,
+html[data-reduced-motion="true"] *::before,
+html[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
