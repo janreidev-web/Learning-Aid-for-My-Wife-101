@@ -1,14 +1,29 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 let dbInstance: DatabaseSync | null = null;
 
+function resolveWritableDataDir(): string {
+  const localDir = path.join(process.cwd(), "data");
+  if (!process.env.VERCEL) {
+    try {
+      fs.mkdirSync(localDir, { recursive: true });
+      return localDir;
+    } catch {
+      // Fall through to OS temp dir if filesystem is read-only
+    }
+  }
+  const tmpDir = path.join(os.tmpdir(), "likhalab-data");
+  fs.mkdirSync(tmpDir, { recursive: true });
+  return tmpDir;
+}
+
 export function getDb(): DatabaseSync {
   if (dbInstance) return dbInstance;
 
-  const dataDir = path.join(process.cwd(), "data");
-  fs.mkdirSync(dataDir, { recursive: true });
+  const dataDir = resolveWritableDataDir();
   const dbPath = path.join(dataDir, "likhalab.db");
 
   const db = new DatabaseSync(dbPath);

@@ -108,10 +108,20 @@ export function VisionStage({
   const [telemetry, setTelemetry] = useState<{ tier: VisionQualityTier; ms: number } | null>(null);
   const pointerDownRef = useRef(false);
 
+  const needHands = needs.hands;
+  const needPose = needs.pose;
+  const needFace = needs.face;
+  const lastHudSyncRef = useRef(0);
+  const lastFrameRef = useRef<VisionFrameResult | null>(null);
+  const lastSnapRef = useRef<GestureSnapshot | null>(null);
+
   const stopCamera = useCallback(() => {
     cameraRef.current?.stop(videoRef.current);
     setCamStatus("idle");
     fsmRef.current?.reset();
+    lastFrameRef.current = null;
+    lastSnapRef.current = null;
+    setSnapshot(null);
   }, []);
 
   const startCamera = useCallback(async () => {
@@ -129,22 +139,33 @@ export function VisionStage({
 
     setModelLoading(true);
     try {
-      await visionRef.current.ensureInitialized(needs);
+      await visionRef.current.ensureInitialized({
+        hands: needHands,
+        pose: needPose,
+        face: needFace,
+      });
     } catch (e) {
-      setCamError(
+      const msg =
         e instanceof Error
-          ? `Vision engine fallback to pointer mode: ${e.message}`
-          : "Could not load vision models."
-      );
+          ? e.message
+          : typeof e === "object" && e !== null && "type" in e
+          ? `Asset load error (${String((e as { type?: unknown }).type)})`
+          : String(e);
+      setCamError(`Vision engine fallback to pointer mode: ${msg}`);
     } finally {
       setModelLoading(false);
     }
-  }, [needs]);
+  }, [needHands, needPose, needFace]);
 
-  // Real-time CV & Overlay animation loop
+  // Real-time CV & Overlay animation loop (uses primitive deps so parent re-renders never restart RAF)
   useEffect(() => {
     let rafId = 0;
     let active = true;
+    const stableNeeds: VisionNeeds = {
+      hands: needHands,
+      pose: needPose,
+      face: needFace,
+    };
 
     const tick = (nowMs: number) => {
       if (!active) return;
@@ -154,14 +175,11 @@ export function VisionStage({
       let snap: GestureSnapshot | null = null;
 
       if (camStatus === "active" && video && visionRef.current && fsmRef.current) {
-        frame = visionRef.current.detectFrame(video, needs, nowMs);
+        frame = visionRef.current.detectFrame(video, stableNeeds, nowMs);
         if (frame) {
-          setTelemetry({
-            tier: visionRef.current.getQualityTier(),
-            ms: visionRef.current.getAvgProcessingMs(),
-          });
           snap = fsmRef.current.processFrame(frame);
-          setSnapshot(snap);
+          lastFrameRef.current = frame;
+          lastSnapRef.current = snap;
           if (snap.triggeredEvents.length > 0) {
             const ev = snap.triggeredEvents[0];
             if (ev !== "INDEX_POINT" && ev !== "RELEASE_PINCH") {
@@ -170,9 +188,21 @@ export function VisionStage({
               setTimeout(() => setRecentEvent(null), 1100);
             }
           }
+          // Throttle React HUD badge updates (~10fps) while keeping CV/canvas at full frame rate
+          if (nowMs - lastHudSyncRef.current > 100) {
+            lastHudSyncRef.current = nowMs;
+            setTelemetry({
+              tier: visionRef.current.getQualityTier(),
+              ms: visionRef.current.getAvgProcessingMs(),
+            });
+            setSnapshot(snap);
+          }
           onFrameRef.current?.(snap, frame, video);
         }
       }
+
+      const drawSnap = snap ?? (camStatus === "active" ? lastSnapRef.current : null);
+      const drawFrame = frame ?? (camStatus === "active" ? lastFrameRef.current : null);
 
       if (canvas) {
         const rect = canvas.getBoundingClientRect();
@@ -183,27 +213,27 @@ export function VisionStage({
         const ctx = canvas.getContext("2d");
         if (ctx) {
           ctx.clearRect(0, 0, canvas.width, canvas.height);
-          onDrawRef.current?.(ctx, canvas.width, canvas.height, snap, frame);
+          onDrawRef.current?.(ctx, canvas.width, canvas.height, drawSnap, drawFrame);
 
           // Draw universal hand cursor reticle & frame box feedback
-          if (snap?.cursor) {
-            const cx = snap.cursor.x * canvas.width;
-            const cy = snap.cursor.y * canvas.height;
+          if (drawSnap?.cursor) {
+            const cx = drawSnap.cursor.x * canvas.width;
+            const cy = drawSnap.cursor.y * canvas.height;
             ctx.save();
-            ctx.strokeStyle = snap.isPinching ? "#F59E0B" : "#38BDF8";
+            ctx.strokeStyle = drawSnap.isPinching ? "#F59E0B" : "#38BDF8";
             ctx.lineWidth = 3;
             ctx.beginPath();
-            ctx.arc(cx, cy, snap.isPinching ? 12 : 17, 0, Math.PI * 2);
+            ctx.arc(cx, cy, drawSnap.isPinching ? 12 : 17, 0, Math.PI * 2);
             ctx.stroke();
-            ctx.fillStyle = snap.isPinching ? "#F59E0B" : "#FFFFFF";
+            ctx.fillStyle = drawSnap.isPinching ? "#F59E0B" : "#FFFFFF";
             ctx.beginPath();
             ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
             ctx.fill();
             ctx.restore();
           }
 
-          if (snap?.frameRect) {
-            const r = snap.frameRect;
+          if (drawSnap?.frameRect) {
+            const r = drawSnap.frameRect;
             ctx.save();
             ctx.strokeStyle = "#E879F9";
             ctx.lineWidth = 4;
@@ -227,7 +257,7 @@ export function VisionStage({
       active = false;
       cancelAnimationFrame(rafId);
     };
-  }, [camStatus, needs]);
+  }, [camStatus, needHands, needPose, needFace]);
 
   // Cleanup WebRTC stream on unmount / Next 16 Activity hide
   useEffect(() => {
